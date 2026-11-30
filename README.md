@@ -2,7 +2,7 @@
 
 A temperature logger on a Raspberry Pi Pico 2 (RP2350) using DS18B20 digital temperature probes. I wrote the 1-Wire driver myself in C from the DS18B20 datasheet instead of using a library.
 
-**Status: in progress.** Two probes share one data wire and are read one at a time by their 64-bit IDs, with CRC-checked temperatures through my own driver. Next: logging to onboard flash, a 48-hour indoor test, and a week-long outdoor run. Dated progress is in [LOG.md](LOG.md).
+**Status: in progress.** Two probes share one data wire and are read one at a time by their 64-bit IDs, with CRC-checked temperatures through my own driver. A 48-hour indoor test passed (November 28–30, 2026, logged over USB serial to a laptop): 172,802 of 172,802 one-second readings arrived, with 0 failed reads on either probe. Next: logging to onboard flash and a week-long outdoor run. Dated progress is in [LOG.md](LOG.md).
 
 ## What works now
 
@@ -11,7 +11,9 @@ A temperature logger on a Raspberry Pi Pico 2 (RP2350) using DS18B20 digital tem
 - **Two probes on one wire:** one broadcast Convert T starts both probes; each is then read separately by its 64-bit ID.
 - **Temperature readout:** 12-bit resolution (0.0625 °C steps), every reading checked with CRC-8.
 - **Timer-driven sampling:** a hardware repeating timer sets a flag once per second; the main loop does the work.
-- **Built-in sensor:** the RP2350's internal temperature sensor read through the ADC, for comparison.
+- **CSV output:** one line per tick, `seq,t_us,c1,ok1,c2,ok2`: a sequence number (so a missing tick or a board reset shows up), microseconds since boot, and each probe's temperature with an ok flag (empty temperature and 0 when a read fails). The whole line is printed at once, after both probes are read.
+- **`tools/logger.py`:** saves every line from the Pico to a CSV file with the laptop's time in front, flushes after every line, and reconnects by itself if the USB connection drops. In a 3-minute dry run I unplugged the Pico for 10 s: the logger reconnected on its own, and `seq` restarting showed the board had reset.
+- **Built-in sensor:** read the RP2350's internal temperature sensor through the ADC for comparison (November 5); that code is switched off for now.
 - **`tools/jitter.py`:** a Python script that reads timestamps over USB serial and reports sample-interval statistics.
 
 ## Hardware
@@ -62,7 +64,7 @@ The Pico never drives the line high. To pull the line low it switches the pin to
 | Write 0 | 80 µs | release, wait 5 µs | Line must still be low at the probe's latest sample (60 µs) |
 | Read | 3 µs | release, sample at 10 µs, wait 50 µs | Data is valid only within 15 µs of the slot start |
 
-Interrupts are turned off from the start of each slot until its release (write) or sample (read), so a USB or timer interrupt can't push a sample past its window. They stay on during the long waits, so they're held off for at most ~85 µs. **Not yet protected:** the reset's release-to-sample stretch. It has the tightest margin in the driver (sample at 70 µs, window closes at 75 µs), so it's the next fix.
+Interrupts are turned off from the start of each slot until its release (write) or sample (read), so a USB or timer interrupt can't push a sample past its window. They stay on during the long waits, so they're held off for at most ~85 µs. The reset is protected from its release through the presence sample, the tightest margin in the driver (sample at 70 µs, window closes at 75 µs). The 480 µs low before it isn't protected: the datasheet gives only a minimum there, so an interrupt that stretches it does no harm.
 
 ### Reading a temperature
 
@@ -110,16 +112,22 @@ Not built yet.
 |---|---|---|
 | Sample interval | 1 s | 1 s hardware timer |
 | Loop latency (board clock) | — | 299 of 300 gaps exactly 1,000,000 µs; the only off gap is the first one after the laptop opens the port (3–5 µs short, seen in 4 of 4 runs) |
+| Loop latency over 48 h (board clock) | — | Every one of 172,801 gaps within ±3 µs of 1,000,000 µs; 99.9% within ±1 µs |
 | Timing jitter (oscilloscope) | — | Pending |
 | Sensor conversion time | 750 ms max at 12-bit (datasheet) | Not measurable on these probes (see below); fixed 750 ms wait used |
 | Temperature resolution | 0.0625 °C (12-bit) | Confirmed: readings step 22.1875 → 22.2500 °C |
 | Built-in sensor resolution | — | ~0.47 °C per ADC count (3.3 V / 4096 ≈ 0.81 mV) |
 | Probe-to-probe difference, indoors | ≤ 1.0 °C (two ±0.5 °C probes) | Tips taped together, 5 min untouched, 16 consecutive readings: identical in 11, one count (0.0625 °C) apart in 5, never more. CRC passed 16/16 on both |
-| Accuracy vs. a reference thermometer | ±0.5 °C | Open: probes read 2–3 °C below a food thermometer and a desk clock, but they weren't side by side. Retest co-located |
+| Probe-to-probe difference, 48 h | ≤ 1.0 °C | Probe 1 − probe 2: mean +0.04 °C, within one count (±0.0625 °C) in 84% of 172,802 readings, range −0.125 to +0.25 °C. Room range 16.94–19.31 °C |
+| Accuracy vs. a reference thermometer | ±0.5 °C | Open: probes read 2–3 °C below a food thermometer and a desk clock, but they weren't side by side. Planned: ice-point check (0.0 °C) |
 | Outdoor reading vs. NWS station | — | Pending |
 | Current draw | — | Pending |
 | Storage capacity | — | Pending |
-| Records captured vs. expected | 100% | Pending |
+| Records captured vs. expected, 48 h | 100%, no gaps, no resets | 172,802 of 172,802 (`seq` 48137 → 220938), 0 gaps, 0 resets (Nov 28 9:46 am → Nov 30 9:46 am) |
+| Failed reads, 48 h (CRC or no conversion) | 0 | 0 of 345,604 (0 per probe) |
+| Board clock vs. laptop clock, 48 h | — | Board +0.495 s fast over 172,800.5 s = +2.9 ppm (first attempt: +3.0 ppm over 13 h) |
+
+The 48-hour run is checked two ways. The primary check uses the board's sequence number: lines received must equal last `seq` − first `seq` + 1, with no gaps. The cross-check uses the laptop's clock: 172,800.5 s between the first and last line predicts 172,801.5 lines, 0.495 fewer than arrived. That 0.495 is the clock drift, not a lost line: the board's clock runs 0.495 s fast, so it ticked 0.495 more times than the laptop counted seconds. The drift is measured against the laptop's network-synced clock, not a lab reference. Raw data: [`data/run_48h.csv.gz`](data/run_48h.csv.gz), and the failed first attempt in [`data/run_48h_attempt1.csv.gz`](data/run_48h_attempt1.csv.gz). Probes were taped together on a desk corner, so they measured the desk surface, not free air.
 
 The loop-latency numbers come from the board's own clock, which also drives the timer, so they show how quickly the loop notices each tick, not how accurate the timer is. The oscilloscope measurement will check that independently.
 
@@ -139,12 +147,16 @@ The two probes agreeing doesn't show that either one is accurate: they could sha
 - **Pointer to a row vs. pointer to a byte.** I passed `probe_rom` (the whole 2×8 table) where the function expects `probe_rom[p]` (one 8-byte ID). Both start at the same address, so it would have read probe 1 correctly by accident; the compiler's incompatible-pointer warning caught it.
 - **Difference printed from stale data.** I first checked `temp_c[0] && temp_c[1]` ("both nonzero") instead of whether both reads passed. A failed read would have reused last second's value, and a real 0.0 °C reading would have counted as missing. Fixed with per-probe `ok` flags.
 - **`printf` format mismatches.** `%d` with a `float` and a missing `uint64_t` placeholder printed garbage; fixed with `%.2f` and `PRIu64`.
+- **64-bit timestamp printed with a 32-bit format.** In the CSV version I first printed the `uint64_t` timestamp with `%u`, which prints only the low 32 bits. Those wrap every 2^32 µs ≈ 71.6 minutes, so a one-minute check would have looked fine. Caught in review; fixed with `PRIu32` and `PRIu64`.
+- **The laptop, not the Pico, failed the first 48-hour attempt.** After 13 hours, 21% of readings were missing (33 gaps), but the sequence numbers showed no board reset and no failed reads. Each gap matched a Mac system sleep in `pmset -g log`: a battery utility's helper requested sleep, the lid was closed briefly, and the Mac then stayed in maintenance sleep overnight. The sleeping Mac froze the logger, and the Pico's USB output is dropped when nobody is reading, so nothing arrived late. A keep-awake app was running and didn't prevent it. Fix: run the logger under `caffeinate -is` (no sleep for exactly as long as the logger runs) and quit the battery utility. The restarted run had 0 gaps in 48 hours.
+- **Half lines over USB.** The first CSV version printed `seq,t_us` at the start of the tick and the temperatures 750 ms later. When the logger connected in between, it recorded half a line (both connections in the dry run). Fixed by reading both probes first and printing the whole line at once.
 
 ## Building and running
 
 - Raspberry Pi Pico VS Code extension, Pico SDK 2.3.1, board `pico2`, Arm. Build with **Compile** and flash with **Run** in the extension's status bar.
 - Output is printed over USB serial (115200 baud setting is ignored over USB).
 - `tools/jitter.py` needs `pyserial` (`python3 -m pip install pyserial`). The serial port name is set at the top of the script; change it to match your board, close any serial monitor, then run `python3 tools/jitter.py`.
+- `tools/logger.py` also needs `pyserial`. Find the port with `ls /dev/tty.usbmodem*`, close any serial monitor, then run `python3 tools/logger.py <port> <file.csv>`. For long runs, start it from a standalone terminal (not an editor's built-in one) and keep the computer from sleeping; on macOS: `caffeinate -is python3 tools/logger.py <port> <file.csv>`. Raw CSVs are gitignored; compressed copies of the 48-hour runs are in `data/`.
 
 ## Credits
 
