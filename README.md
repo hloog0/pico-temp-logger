@@ -12,7 +12,7 @@ A temperature logger on a Raspberry Pi Pico 2 (RP2350) using DS18B20 digital tem
 - **Temperature readout:** 12-bit resolution (0.0625 °C steps), every reading checked with CRC-8.
 - **Timer-driven sampling:** a hardware repeating timer sets a flag once per second; the main loop does the work.
 - **CSV output:** one line per tick, `seq,t_us,c1,ok1,c2,ok2`: a sequence number (so a missing tick or a board reset shows up), microseconds since boot, and each probe's temperature with an ok flag (empty temperature and 0 when a read fails). The whole line is printed at once, after both probes are read.
-- **`tools/logger.py`:** saves every line from the Pico to a CSV file with the laptop's time in front, flushes after every line, and reconnects by itself if the USB connection drops. In a 3-minute dry run I unplugged the Pico for 10 s: the logger reconnected on its own, and `seq` restarting showed the board had reset.
+- **`tools/logger.py`:** saves every line from the Pico to a CSV file with the laptop's time in front, flushes after every line, and reconnects by itself if the USB connection drops. In a 3-minute dry run I unplugged the Pico for 10 s: the logger reconnected on its own, and `seq` restarting showed the board had reset. It recorded every line of the 48-hour run.
 - **Built-in sensor:** read the RP2350's internal temperature sensor through the ADC for comparison (November 5); that code is switched off for now.
 - **`tools/jitter.py`:** a Python script that reads timestamps over USB serial and reports sample-interval statistics.
 
@@ -100,7 +100,7 @@ During Match ROM, each probe compares the ID bits as they arrive and drops out a
 
 ### Sampling and timing
 
-A repeating hardware timer (`add_repeating_timer_ms(-1000, …)`; negative = interval measured from callback start, so it doesn't drift) sets a `volatile` flag. The main loop clears the flag *before* doing the work, so a tick that arrives mid-work isn't lost.
+A repeating hardware timer (`add_repeating_timer_ms(-1000, …)`; negative = interval measured from callback start, so the time spent in each callback doesn't add up across ticks) sets a `volatile` flag. What drift remains comes from the board's crystal: +2.9 ppm against the laptop's clock over 48 hours, about 0.5 s. The main loop clears the flag *before* doing the work, so a tick that arrives mid-work isn't lost.
 
 ### Flash logging
 
@@ -113,7 +113,7 @@ Not built yet.
 | Sample interval | 1 s | 1 s hardware timer |
 | Loop latency (board clock) | — | 299 of 300 gaps exactly 1,000,000 µs; the only off gap is the first one after the laptop opens the port (3–5 µs short, seen in 4 of 4 runs) |
 | Loop latency over 48 h (board clock) | — | Every one of 172,801 gaps within ±3 µs of 1,000,000 µs; 99.9% within ±1 µs |
-| Timing jitter (oscilloscope) | — | Pending |
+| Timing jitter (oscilloscope) | — | Not measured: skipped (see below) |
 | Sensor conversion time | 750 ms max at 12-bit (datasheet) | Not measurable on these probes (see below); fixed 750 ms wait used |
 | Temperature resolution | 0.0625 °C (12-bit) | Confirmed: readings step 22.1875 → 22.2500 °C |
 | Built-in sensor resolution | — | ~0.47 °C per ADC count (3.3 V / 4096 ≈ 0.81 mV) |
@@ -129,7 +129,7 @@ Not built yet.
 
 The 48-hour run is checked two ways. The primary check uses the board's sequence number: lines received must equal last `seq` − first `seq` + 1, with no gaps. The cross-check uses the laptop's clock: 172,800.5 s between the first and last line predicts 172,801.5 lines, 0.495 fewer than arrived. That 0.495 is the clock drift, not a lost line: the board's clock runs 0.495 s fast, so it ticked 0.495 more times than the laptop counted seconds. The drift is measured against the laptop's network-synced clock, not a lab reference. Raw data: [`data/run_48h.csv.gz`](data/run_48h.csv.gz), and the failed first attempt in [`data/run_48h_attempt1.csv.gz`](data/run_48h_attempt1.csv.gz). Probes were taped together on a desk corner, so they measured the desk surface, not free air.
 
-The loop-latency numbers come from the board's own clock, which also drives the timer, so they show how quickly the loop notices each tick, not how accurate the timer is. The oscilloscope measurement will check that independently.
+The loop-latency numbers come from the board's own clock, which also drives the timer, so they show how quickly the loop notices each tick, not how accurate the timer is. An oscilloscope would check the tick-to-tick jitter against an outside clock; I skipped that measurement. The long-term tick rate is checked independently by the laptop's clock: +2.9 ppm over 48 hours.
 
 The two probes agreeing doesn't show that either one is accurate: they could share the same offset. The one-count flicker is rounding: near a count boundary, each probe rounds on its own.
 
