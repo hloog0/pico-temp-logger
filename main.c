@@ -5,6 +5,8 @@
 #include <inttypes.h>
 
 #define ONEWIRE_PIN 2
+
+// 8 byte IDs for each probe
 const uint8_t probe_rom[2][8] = {{0x28, 0x12, 0x93, 0xD5, 0x00, 0x00, 0x00, 0x52},
                                  {0x28, 0x72, 0xC0, 0xD3, 0x00, 0x00, 0x00, 0x43}};
 
@@ -228,29 +230,11 @@ int main() {
                     }
                     printf("\n");
                     
-                    /* 
-                    ds18b20_elapsed_time = ds18b20_wait_conversion(ONEWIRE_PIN);
-                    if (ds18b20_elapsed_time == UINT32_MAX) {
-                        printf("conversion timed out\n");
-                    } else {
-                    
-                        printf("%.1f ms\n", ds18b20_elapsed_time / 1000.0f);
-                    }
-                    */
-
                 } else {
                     printf("%" PRIu32 ",%" PRIu64",,0,,0\n", seq, t_us);
                 }
             }
 
-            /* 
-            t_us = time_us_64();
-            raw_measurement = adc_read();
-            volts = raw_measurement * 3.3 / 4096.0;
-            temp = 27 - (volts - 0.706) / 0.001721;
-            printf("%" PRIu64 ",%.2f,%.4f\n", t_us, temp, volts); 
-            */
-            // printf("Temperature is: %.2f C°| Volts: %.4f\n", temp, volts);
             seq++;
         }
     }
