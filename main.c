@@ -108,7 +108,7 @@ bool ds18b20_start_conversion(uint pin) {
     return true;
 }
 
-// unused since probes never signal busy
+// unused since probes never signal busy - see README
 uint32_t ds18b20_wait_conversion(uint pin) {
     uint64_t start_time = time_us_64();
     uint64_t elapsed_time = 0;
@@ -168,7 +168,7 @@ int main() {
     uint8_t scratch[9];
     uint32_t seq = 0;
 
-    float temp_c[2], temp_f[2];
+    float temp_c[2];
     bool ok[2];
 
     gpio_init(ONEWIRE_PIN);
