@@ -182,6 +182,8 @@ One dated entry per session: what I did, time spent, what broke, the fix.
 
 ## 2026-12-19
 
-- Cleanup in `main.c`: removed the unused ADC code (`hardware/adc.h` include, `hardware_adc` in CMakeLists.txt, the 3 ADC init lines, unused variables `raw_measurement`, `volts`, `temp`, `ds18b20_elapsed_time`) and the duplicate reset before `ds18b20_start_conversion` (it already resets, and both failure paths print the same `,,0,,0` line). Kept `ds18b20_wait_conversion` with a comment: unused because these probes never signal busy.
+- Cleanup in `main.c`: removed the unused ADC code (`hardware/adc.h` include, `hardware_adc` in CMakeLists.txt, the 3 ADC init lines, unused variables `raw_measurement`, `volts`, `temp`, `ds18b20_elapsed_time`, `temp_f`) and the duplicate reset before `ds18b20_start_conversion` (it already resets, and both failure paths print the same `,,0,,0` line). Kept `ds18b20_wait_conversion` with a comment: unused because these probes never signal busy (points to the README).
 - Rebuilt, flashed, checked the output: same CSV format, ok = 1 on both probes.
 - README: built-in sensor line now says the ADC code was removed and is still in the git history (last present in `a333e94`).
+- Committed + pushed `a25d8b8` (cleanup, README, Dec 3 LOG lines) and `89e08f3` (`temp_f`, comment).
+- Time: ~35 min (12:10–12:45 pm).
