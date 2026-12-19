@@ -1,6 +1,5 @@
 #include <stdio.h>
 #include "pico/stdlib.h"
-#include "hardware/adc.h"
 #include "hardware/sync.h"
 #include <inttypes.h>
 
@@ -109,6 +108,7 @@ bool ds18b20_start_conversion(uint pin) {
     return true;
 }
 
+// unused since probes never signal busy
 uint32_t ds18b20_wait_conversion(uint pin) {
     uint64_t start_time = time_us_64();
     uint64_t elapsed_time = 0;
@@ -163,12 +163,10 @@ float ds18b20_raw_to_celsius(const uint8_t *scratch) {
 }
 
 int main() {
-    static uint16_t raw_measurement;
-    float volts, temp;
     repeating_timer_t timer;
     uint64_t t_us;
     uint8_t scratch[9];
-    uint32_t ds18b20_elapsed_time, seq = 0;
+    uint32_t seq = 0;
 
     float temp_c[2], temp_f[2];
     bool ok[2];
@@ -178,9 +176,6 @@ int main() {
     gpio_put(ONEWIRE_PIN, 0);
 
     stdio_init_all();
-    adc_init();
-    adc_set_temp_sensor_enabled(true);
-    adc_select_input(4);
 
     // timer
     add_repeating_timer_ms(-1000, timer_callback, NULL, &timer);
@@ -198,41 +193,37 @@ int main() {
             perform_sample = false;
             t_us = time_us_64();
 
-            if (!onewire_reset(ONEWIRE_PIN)) {
-                printf("%" PRIu32 ",%" PRIu64",,0,,0\n", seq, t_us);
-            } else {
-                if (ds18b20_start_conversion(ONEWIRE_PIN)) {
-                    sleep_ms(750);
+            if (ds18b20_start_conversion(ONEWIRE_PIN)) {
+                sleep_ms(750);
 
-                    for (int p = 0; p < 2; p++) {
-                        if (ds18b20_read_scratchpad(ONEWIRE_PIN, probe_rom[p], scratch)) {
-                            ok[p] = true;
+                for (int p = 0; p < 2; p++) {
+                    if (ds18b20_read_scratchpad(ONEWIRE_PIN, probe_rom[p], scratch)) {
+                        ok[p] = true;
 
-                            if (scratch[0] == 0x50 && scratch[1] == 0x05) { // read default temperature 85 C which means nothing happened
-                                ok[p] = false;
-                            } else {
-                                temp_c[p] = ds18b20_raw_to_celsius(scratch);
-                            }
-                        } else {
+                        if (scratch[0] == 0x50 && scratch[1] == 0x05) { // read default temperature 85 C which means nothing happened
                             ok[p] = false;
-                        }
-                    }
-                    
-
-                    printf("%" PRIu32 ",%" PRIu64"", seq, t_us);
-
-                    for (int p = 0; p < 2; p++) {
-                        if (ok[p]) {
-                            printf(",%.4f,1", temp_c[p]);
                         } else {
-                            printf(",,0");
+                            temp_c[p] = ds18b20_raw_to_celsius(scratch);
                         }
+                    } else {
+                        ok[p] = false;
                     }
-                    printf("\n");
-                    
-                } else {
-                    printf("%" PRIu32 ",%" PRIu64",,0,,0\n", seq, t_us);
                 }
+                
+
+                printf("%" PRIu32 ",%" PRIu64"", seq, t_us);
+
+                for (int p = 0; p < 2; p++) {
+                    if (ok[p]) {
+                        printf(",%.4f,1", temp_c[p]);
+                    } else {
+                        printf(",,0");
+                    }
+                }
+                printf("\n");
+                
+            } else {
+                printf("%" PRIu32 ",%" PRIu64",,0,,0\n", seq, t_us);
             }
 
             seq++;
